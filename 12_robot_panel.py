@@ -350,6 +350,8 @@ class Panel:
                 w = gait.plan_elephant(pick(gait.ELEPHANT), cycles=cycles)
             elif g == "diagonal":
                 w = gait.plan_diagonal(pick(gait.DIAGONAL), cycles=cycles)
+            elif g == "stride":
+                w = gait.plan_stride(pick(gait.STRIDE), cycles=cycles)
             elif g == "moonwalk":
                 # Demo of the 2026-11-16 bug: the elephant walk with the REAR legs' directions flipped, so the
                 # rear legs push backward while the front legs step forward. Only for this run.
@@ -377,6 +379,8 @@ class Panel:
         else:
             txt += (". Balance is dynamic (2 feet down at times) so it is not checked: try it in the air first, "
                     "then on the ground with your hands ready")
+        if w.get("clearance_mm") is not None:
+            txt += f". Swinging feet clear the floor by at least {w['clearance_mm']:.0f} mm"
         return txt + f". Joints up to {hip:.0f} deg (hips) and {knee:.0f} deg (knees)."
 
     def walk_check(self, b):

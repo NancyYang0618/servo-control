@@ -153,6 +153,7 @@
     <div class="controls">
       <label class="small">gait
         <select id="wGait" onchange="showGaitParams()">
+          <option value="stride">Long-stride walk (new: knee-fold steps, 60 mm)</option>
           <option value="elephant">Elephant walk (smooth, never stops)</option>
           <option value="diagonal">Diagonal pairs (FL + RR, then FR + RL)</option>
           <option value="crawl">Step-by-step crawl (stops and leans)</option>
@@ -177,6 +178,13 @@
       <label class="small">weight left of centre <input id="wCogY" type="number" value="0" min="-30" max="30" step="1" style="width:52px"> mm</label>
       <label class="small">foot down <input id="wBeta" type="number" value="0.85" min="0.6" max="0.95" step="0.05" style="width:58px"> of the cycle</label>
       <label class="small">cycle <input id="wPeriod" type="number" value="5" min="2" max="15" step="0.5" style="width:52px"> s</label>
+    </div>
+    <div class="controls gp" data-g="stride">
+      <label class="small">stride <input id="lStride" type="number" value="60" min="20" max="70" step="5" style="width:56px"> mm</label>
+      <label class="small">knee fold <input id="lKnee" type="number" value="50" min="20" max="52" step="1" style="width:52px"> °</label>
+      <label class="small">rock fwd (rear step) <input id="lRockR" type="number" value="28" min="0" max="45" step="1" style="width:52px"> mm</label>
+      <label class="small">rock back (front step) <input id="lRockF" type="number" value="29" min="0" max="45" step="1" style="width:52px"> mm</label>
+      <label class="small">cycle <input id="lPeriod" type="number" value="6" min="3" max="15" step="0.5" style="width:52px"> s</label>
     </div>
     <div class="controls gp" data-g="diagonal">
       <label class="small">stride <input id="dStride" type="number" value="30" min="10" max="50" step="5" style="width:56px"> mm</label>
@@ -365,6 +373,7 @@ function goDeg(j) {
   post('/api/goto', {joint:j, deg:v});
 }
 const GAIT_HINTS = {
+  'stride': 'New (2026-12-09). Same footfall order as an elephant (rear left, front left, rear right, front right), but each foot is lifted by folding the knee while the hip carries it forward, so it clears the floor by about 23 mm instead of scuffing. Twice the stride (60 mm), less rocking, and the feet stand a bit wider front to back. Try it on the stand first.',
   'elephant': 'Like a real elephant: all four legs keep moving and the body never stops. Lateral sequence (rear left, front left, rear right, front right), pillar legs, and a gentle fore-aft rock so XIANG stays balanced on its narrow stance. Only one foot is ever in the air.',
   'diagonal': 'Front left + rear right step together, then front right + rear left (the trot pairs from Lecture 5, done slowly). All four feet are down between the pairs; while a pair is up the robot stands on a diagonal line, so it relies on the step being quick. Try it in the air first.',
   'moonwalk': 'Recreates the bug from 2026-11-16: the elephant walk with the rear legs\' directions flipped, so the front legs step forward while the rear legs push backward and the feet slide back and forth. Your corrected settings are not changed; this only lasts for this run.',
@@ -412,6 +421,7 @@ function walkParams() {
   const g = $('#wGait').value, n = id => +$(id).value;
   const p = {gait: g, cycles: n('#wCycles'), speed: n('#wSpeed')};
   if (g === 'elephant' || g === 'moonwalk') Object.assign(p, {stride: n('#wStride'), lift: n('#wLift'), rock_rear: n('#wRockR'), rock_front: n('#wRockF'), cog_y: n('#wCogY'), beta: n('#wBeta'), period: n('#wPeriod')});
+  else if (g === 'stride') Object.assign(p, {stride: n('#lStride'), knee_lift: n('#lKnee'), rock_rear: n('#lRockR'), rock_front: n('#lRockF'), period: n('#lPeriod')});
   else if (g === 'diagonal') Object.assign(p, {stride: n('#dStride'), lift: n('#dLift'), beta: n('#dBeta'), period: n('#dPeriod')});
   else if (g === 'crawl') Object.assign(p, {stride: n('#wStride'), lift: n('#wLift'), lean: n('#wLean')});
   else Object.assign(p, {freq: n('#sFreq') * n('#wSpeed'), a_hip: n('#sHip'), a_knee: n('#sKnee'),

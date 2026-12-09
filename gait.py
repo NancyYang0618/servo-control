@@ -228,7 +228,7 @@ if __name__ == "__main__":
 #     foot is up, holding there during the short swing (otherwise the narrow 92 mm track would tip).
 
 ELEPHANT = dict(stride=30.0, lift=15.0, rock_rear=35.0, rock_front=15.0, beta=0.85, lag=0.25, period=5.0,
-                crouch=1.0, speed=1.0, dt=0.1, cog_y=0.0, foot_shift=0.0)
+                crouch=1.0, speed=1.0, dt=0.1, cog_y=0.0, foot_shift=0.0, settle=0.0, box=0.0, front_shift=0.0, knee_lift=0.0)
 # rock_rear: how far the body moves forward while a rear foot is up; rock_front: how far back while a front
 # foot is up. Unequal is better (2026-11-17 search: 35 / 15 gives 19 mm margin vs 12 mm for 25 / 25).
 # cog_y: how far the weight centre sits to the LEFT (mm, + = left), used only to report balance margins.
@@ -239,12 +239,30 @@ def _ss(u):
     return u * u * (3 - 2 * u)
 
 
+STRIDE = dict(ELEPHANT, stride=60.0, knee_lift=50.0, rock_rear=28.0, rock_front=29.0, front_shift=27.0,
+              foot_shift=-12.0, beta=0.85, settle=0.04, box=0.25, period=6.0)
+# Long-stride walk (2026-12-09), after the elephant walk "slid in place" on the ground. Same lateral sequence
+# (rear left, front left, rear right, front right), changed for XIANG's joint limits:
+#   * knee-fold swing (knee_lift): the knee folds 50 deg to lift the foot ~23 mm while the hip carries it forward.
+#     The old swing lifted the foot straight up, which needs the hip to swing far back; on XIANG that pushes
+#     the hips to their limits, so the lift had to stay at 15 mm and the real foot (0.2 s late, knee 4 to 6
+#     deg short) scuffed the floor. A scuffing foot pulls the body back as much as the planted feet push it on.
+#   * stride 60 mm (was 30) with less rocking (28 / 29 mm, was 35 / 15): the feet now spend more of their
+#     travel pushing the robot forward and less rocking it back and forth.
+#   * front_shift 27 mm: front feet planted further forward and rear feet further back, a longer base
+#     (like an elephant standing square), so balance holds with less rocking.
+#   * settle 0.04: the body finishes each rock before a foot lifts, to allow for the motors' lag.
+# Planned: 60 mm per 6 s cycle (1.0 cm/s, was 0.6), balance margin >= 17.7 mm, swing clearance >= 23 mm.
+
+
 def _elephant_offsets(lag):
     return {"RL": 0.0, "FL": lag, "RR": 0.5, "FR": 0.5 + lag}
 
 
-def _rock(t, off, beta, amp_rear, amp_front=None):
-    """Body position (mm, + = forward over the feet) at cycle fraction t."""
+def _rock(t, off, beta, amp_rear, amp_front=None, settle=0.0):
+    """Body position (mm, + = forward over the feet) at cycle fraction t.
+    settle: fraction of the cycle the body holds still BEFORE each foot lifts (and after it lands), so the
+    motors (about 0.2 s behind the plan on the ground) have really finished rocking before a foot leaves."""
     amp_front = amp_rear if amp_front is None else amp_front
     ev = sorted(((o + beta) % 1.0, (amp_rear if l[0] == "R" else -amp_front)) for l, o in off.items())
     sw = 1 - beta
@@ -255,8 +273,21 @@ def _rock(t, off, beta, amp_rear, amp_front=None):
         n_s, n_v = ev[(k + 1) % 4]
         gap = (n_s - s0) % 1.0
         if d < gap:
-            return v + (n_v - v) * _ss((d - sw) / (gap - sw))
+            a, b = sw + settle, gap - settle
+            if b <= a:
+                a, b = sw, gap
+            return v + (n_v - v) * _ss((d - a) / (b - a))
     return 0.0
+
+
+def _swing(u, S, lift, box):
+    """Swing foot path, u = 0..1 through the swing. box = 0: the old arc (forward and up at once).
+    box > 0: lift straight up first, then carry forward high, then put straight down (box = the share of
+    the swing spent going up, and again coming down). A foot that rises before it moves cannot scuff."""
+    if box <= 0:
+        return -S / 2 + S * _ss(u), lift * math.sin(math.pi * u)
+    up = _ss(u / box) if u < box else (_ss((1 - u) / box) if u > 1 - box else 1.0)
+    return -S / 2 + S * _ss((u - box * 0.8) / (1 - 1.6 * box)), lift * up
 
 
 DIAGONAL = dict(ELEPHANT, beta=0.75, rock_rear=0.0, rock_front=0.0, period=4.0, lift=25.0, foot_shift=25.0)
@@ -282,6 +313,12 @@ def plan_diagonal(params=None, cycles=2):
     return w
 
 
+def plan_stride(params=None, cycles=2):
+    p = dict(STRIDE)
+    p.update({k: float(v) for k, v in (params or {}).items() if k in STRIDE and v is not None})
+    return plan_elephant(p, cycles)
+
+
 def plan_elephant(params=None, cycles=2, _diagonal=False):
     p = dict(ELEPHANT)
     p.update({k: float(v) for k, v in (params or {}).items() if k in ELEPHANT and v is not None})
@@ -290,18 +327,40 @@ def plan_elephant(params=None, cycles=2, _diagonal=False):
     reach = THIGH + LS - max(0.6, p["crouch"])
     n = int(round(cycles * T / p["dt"]))
     samples, ext, worst = [], {}, {l: float("inf") for l in LEGS}
+    low_clear = float("inf")
     for i in range(n + 1):
         t = (i * p["dt"] / T) % 1.0 if i < n else 0.0
-        body = _rock(t, off, beta, p["rock_rear"], p["rock_front"])
+        body = _rock(t, off, beta, p["rock_rear"], p["rock_front"], p["settle"])
         xs, lifted, row = {}, [], {}
         for l, o in off.items():
             phi = (t - o) % 1.0
             if phi < beta:
                 x, z = S / 2 - S * phi / beta, 0.0
             else:
+                x, z = _swing((phi - beta) / (1 - beta), S, p["lift"], p["box"])
+            shift = p["foot_shift"] + (p["front_shift"] if l[0] == "F" else -p["front_shift"])
+            xs[l] = x - body + shift
+            if p["knee_lift"] > 0 and phi >= beta:
+                # Swing in JOINT space: the hip swings the leg forward while the knee folds and unfolds.
+                # A Cartesian "straight up" lift needs the hip to swing far back first, past XIANG's hip
+                # limits; folding the knee lifts the foot without that. Body holds still during a swing.
                 u = (phi - beta) / (1 - beta)
-                x, z = -S / 2 + S * _ss(u), p["lift"] * math.sin(math.pi * u)
-            xs[l] = x - body + p["foot_shift"]
+                a, b = _stance_joints(-S / 2 - body + shift, reach), _stance_joints(S / 2 - body + shift, reach)
+                bump = _ss(u / p["box"]) if u < p["box"] else (_ss((1 - u) / p["box"]) if u > 1 - p["box"] else 1.0)
+                s_h = _ss((u - p["box"] * 0.6) / (1 - 1.2 * p["box"]))
+                h = a[0] + (b[0] - a[0]) * s_h
+                kn = a[1] + (b[1] - a[1]) * s_h + p["knee_lift"] * bump
+                fxz = fk(h, kn)
+                xs[l] = fxz[0] - FOOT_FWD
+                lifted.append(l)
+                clear = fxz[1] + reach
+                if 0.15 < u < 0.85:
+                    low_clear = min(low_clear, clear)
+                row[l] = (h, kn)
+                for name, v in (("hip", h), ("knee", kn)):
+                    lo, hi = ext.get((l, name), (v, v))
+                    ext[(l, name)] = (min(lo, v), max(hi, v))
+                continue
             if z > 0.5:
                 lifted.append(l)
             fx = FOOT_FWD + xs[l]
@@ -320,7 +379,14 @@ def plan_elephant(params=None, cycles=2, _diagonal=False):
         samples.append(row)
     return dict(samples=samples, dt=p["dt"], params=p, margins=[(l, m) for l, m in worst.items() if m < 1e8],
                 extremes={f"{l}_{k}": v for (l, k), v in ext.items()}, seconds=n * p["dt"],
-                distance_mm=S * cycles)
+                distance_mm=S * cycles, clearance_mm=None if low_clear == float("inf") else low_clear)
+
+
+def _stance_joints(x, reach):
+    fx = FOOT_FWD + x
+    if abs(fx) >= reach - 1:
+        raise GaitError(f"foot {fx:.0f} mm from under the hip is out of reach; shorten the stride or the rock")
+    return ik(fx, -math.sqrt(reach ** 2 - fx ** 2))
 
 
 # ======================================================================================================
