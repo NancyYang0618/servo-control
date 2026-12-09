@@ -23,12 +23,15 @@ maps these to each servo (left and right legs are mirror images).
 """
 import math
 
-THIGH = 85.0               # hip axis to knee axis
-SHIN = 82.0                # knee axis to the foot, along the shin
-FOOT_FWD = 10.0            # the foot sits this far forward of the shin line
+# Geometry measured 2026-12-09 from Nancy's latest full assembly ("Assembly 5", the built robot): hip axis
+# 20.5 mm below the body origin, knee 74.5 mm below the hip, foot sole 74.3 mm below the knee, straight under
+# it. (The old numbers, 85 / 82 / 10 mm forward and hips 100 x 92 mm, came from the earlier XIANG-007 design.)
+THIGH = 74.5               # hip axis to knee axis
+SHIN = 74.3                # knee axis to the foot sole, along the shin
+FOOT_FWD = 0.0             # the foot sits this far forward of the shin line
 LS = math.hypot(SHIN, FOOT_FWD)                  # effective shin, knee to foot contact
 BETA = math.atan2(FOOT_FWD, SHIN)                # its angle from the shin line
-HIP_X, TRACK_Y = 50.0, 46.0                      # hips 100 mm apart fore-aft, feet 92 mm apart side to side
+HIP_X, TRACK_Y = 86.25, 57.0                     # hips 172.5 mm apart fore-aft, feet 113 to 115 mm apart side to side
 HIPS = {"FL": (HIP_X, TRACK_Y), "FR": (HIP_X, -TRACK_Y), "RL": (-HIP_X, TRACK_Y), "RR": (-HIP_X, -TRACK_Y)}
 LEGS = ("FL", "FR", "RL", "RR")
 
@@ -239,21 +242,20 @@ def _ss(u):
     return u * u * (3 - 2 * u)
 
 
-STRIDE = dict(ELEPHANT, stride=60.0, knee_lift=50.0, rock_rear=28.0, rock_front=29.0, front_shift=27.0,
-              foot_shift=-12.0, beta=0.85, settle=0.04, box=0.25, period=6.0)
+STRIDE = dict(ELEPHANT, stride=50.0, knee_lift=40.0, rock_rear=31.0, rock_front=21.0, front_shift=21.0,
+              foot_shift=5.0, beta=0.85, settle=0.04, box=0.25, period=6.0)
 # Long-stride walk (2026-12-09), after the elephant walk "slid in place" on the ground. Same lateral sequence
-# (rear left, front left, rear right, front right), changed for XIANG's joint limits:
-#   * knee-fold swing (knee_lift): the knee folds 50 deg to lift the foot ~23 mm while the hip carries it forward.
-#     The old swing lifted the foot straight up, which needs the hip to swing far back; on XIANG that pushes
-#     the hips to their limits, so the lift had to stay at 15 mm and the real foot (0.2 s late, knee 4 to 6
-#     deg short) scuffed the floor. A scuffing foot pulls the body back as much as the planted feet push it on.
-#   * stride 60 mm (was 30) with less rocking (28 / 29 mm, was 35 / 15): the feet now spend more of their
-#     travel pushing the robot forward and less rocking it back and forth.
-#   * front_shift 27 mm: front feet planted further forward and rear feet further back, a longer base
-#     (like an elephant standing square), so balance holds with less rocking.
+# (rear left, front left, rear right, front right). Tuned with the measured Assembly 5 geometry, inside the
+# joint limits (FL hip -20..+40, other hips +-40, knees +-60):
+#   * knee-fold swing (knee_lift): the knee folds to lift the foot while the hip carries it forward. A
+#     Cartesian "straight up" lift needs the hip to swing far back; with the real geometry the old elephant
+#     walk asked the FL hip for -25 deg and the rear hips for -43 deg, past their limits, so the panel clipped
+#     them and the feet scuffed. A scuffing foot pulls the body back as much as the planted feet push it on.
+#   * stride 50 mm (was 30) with rocking 31 / 21 mm: more of each foot's travel goes into moving forward.
+#   * front_shift 21 mm: front feet further forward, rear feet further back, a longer base.
 #   * settle 0.04: the body finishes each rock before a foot lifts, to allow for the motors' lag.
-# Planned: 60 mm per 6 s cycle (1.0 cm/s, was 0.6), balance margin >= 17.7 mm, swing clearance >= 23 mm.
-
+# Planned: 50 mm per 6 s cycle (0.83 cm/s), balance margin 14 mm, swing clearance 15 mm. The knees' +-60 deg
+# limit is what caps the clearance: allowing them 75 deg would roughly let the foot clear 21 mm.
 
 def _elephant_offsets(lag):
     return {"RL": 0.0, "FL": lag, "RR": 0.5, "FR": 0.5 + lag}
