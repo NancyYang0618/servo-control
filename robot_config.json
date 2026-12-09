@@ -1,5 +1,5 @@
 {
-  "note": "XIANG full robot, 8 LX-16A servos. 'home' = servo angle with every leg straight (saved 2026-11-16 14:48)",
+  "note": "XIANG full robot, 8 leg servos + gripper lift (ID 9; its home 203.0 is the angle read when it was added 2026-12-09, re-set it with 'Set this as home'). 'home' = servo angle with every leg straight (saved 2026-11-16 14:48)",
   "servos": {
     "FL_hip": {
       "id": 1,
@@ -40,11 +40,17 @@
       "id": 8,
       "home": 114.7,
       "sign": 1
+    },
+    "GR_lift": {
+      "id": 9,
+      "home": 203.0,
+      "sign": 1
     }
   },
   "swing_deg": {
     "hip": 40,
-    "knee": 60
+    "knee": 60,
+    "lift": 30
   },
   "servo_limits_deg": [
     5,

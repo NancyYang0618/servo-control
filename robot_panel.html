@@ -252,8 +252,8 @@
   <section>
     <h3>Home position</h3>
     <p class="hint">Stand the robot with every leg straight (by hand, motors off), then save. This replaces the home
-      angle of all 8 servos in robot_config.json.</p>
-    <button onclick="ask('Save the CURRENT angle of all 8 servos as their new home?') && post('/api/save_home')">Save pose as home</button>
+      angle of every servo in robot_config.json.</p>
+    <button onclick="ask('Save the CURRENT angle of every servo as their new home?') && post('/api/save_home')">Save pose as home</button>
   </section>
 
   <section>
@@ -312,12 +312,14 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 
 function build() {
   const legs = $('#legs'); legs.innerHTML = '';
-  for (const leg of S.legs) {
+  for (const leg of (S.groups || S.legs)) {
+    const parts = (S.group_parts || {})[leg] || ['hip','knee'], isLeg = S.legs.includes(leg);
+    const what = isLeg ? `the ${S.leg_names[leg]} leg` : `the ${S.leg_names[leg]}`;
     const div = document.createElement('div'); div.className = 'leg';
-    let h = `<h2><span>${S.leg_names[leg]} <span class="small">(${leg})</span></span>
-      <button onclick="ask('Home the ${S.leg_names[leg]} leg?') && post('/api/home',{legs:['${leg}']})">Home leg</button></h2>
+    let h = `<h2><span>${S.leg_names[leg]}${isLeg ? '' : ' up / down'} <span class="small">(${leg})</span></span>
+      <button onclick="ask('Home ${what}?') && post('/api/home',{legs:['${leg}']})">${isLeg ? 'Home leg' : 'Home'}</button></h2>
       <div class="motors">`;
-    for (const part of ['hip','knee']) {
+    for (const part of parts) {
       const j = `${leg}_${part}`;
       h += `<div class="motor ${part}" id="j_${j}">
         <div class="mtitle"><span class="dot" id="dot_${j}"></span>${part} <span id="id_${j}" style="text-transform:none;letter-spacing:0"></span></div>
@@ -387,7 +389,7 @@ function renderHealth() {
   const vmid = vs.length ? vs[Math.floor(vs.length / 2)] : null;
   const ans = H.answering ?? 0, tmax = H.temp_max;
   $('#hGrid').innerHTML =
-    item('Servos answering', `${ans} / 8`, ans === 8 ? 'okb' : 'badb') +
+    item('Servos answering', `${ans} / ${js.length}`, ans === js.length ? 'okb' : 'badb') +
     item('Servo supply', vmid ? `${vmid.toFixed(2)} V` : '?', !vmid ? 'badb' : (vmid < 6 || vmid > 8.4) ? 'warnb' : 'okb') +
     item('Hottest motor', tmax != null ? `${tmax} °C` : '?', tmax == null ? '' : tmax >= 55 ? 'badb' : tmax >= 45 ? 'warnb' : 'okb') +
     item('Pi power', H.pi_low == null ? '?' : H.pi_low ? 'LOW now' : (H.pi_low_ever ? 'OK (dipped earlier)' : 'OK'),
@@ -430,7 +432,7 @@ function toggleFree() {
 function moveTo(j, v) {               // slider is in degrees from home; the server wants servo degrees
   dragging = null; post('/api/move', {joint:j, angle:S.joints[j].home + parseFloat(v)});
 }
-const JOINTS = ['FL_hip','FL_knee','FR_hip','FR_knee','RL_hip','RL_knee','RR_hip','RR_knee'];
+const JOINTS = ['FL_hip','FL_knee','FR_hip','FR_knee','RL_hip','RL_knee','RR_hip','RR_knee','GR_lift'];
 const moveOpts = () => ({speed: parseFloat($('#poseSpeed').value) || 30, by_leg: $('#byLeg').checked});
 let posesKey = '';
 

@@ -5,7 +5,8 @@ Talks to the servos with the raw LX-16A serial protocol instead of PyLX-16A, bec
 switches every motor ON the moment it first talks to it. Here a motor only switches on when a
 move is asked for, and every first move starts from where the joint already is, so nothing jumps.
 
-Joint names: FL / FR / RL / RR (front-left, front-right, rear-left, rear-right) + _hip / _knee.
+Joint names: FL / FR / RL / RR (front-left, front-right, rear-left, rear-right) + _hip / _knee,
+plus GR_lift (servo ID 9, moves the trunk gripper up and down).
 Settings (IDs, home angles, safe swing) live in robot_config.json.
 """
 import glob
@@ -28,8 +29,14 @@ CONFIG_FILE = HERE / "robot_config.json"
 LOG_DIR = HERE / "logs"
 
 LEGS = ("FL", "FR", "RL", "RR")
-LEG_NAMES = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right"}
-JOINT_ORDER = [f"{leg}_{j}" for leg in LEGS for j in ("hip", "knee")]
+LEG_NAMES = {"FL": "front left", "FR": "front right", "RL": "rear left", "RR": "rear right", "GR": "gripper"}
+LEG_JOINTS = [f"{leg}_{j}" for leg in LEGS for j in ("hip", "knee")]   # the 8 walking joints
+# Extra motors that are not legs: GR_lift (ID 9) raises and lowers the trunk gripper. They show in the panel,
+# the health check, homing and Motors OFF, but walks never touch them.
+EXTRA_JOINTS = {"GR": ("lift",)}
+GROUPS = LEGS + tuple(EXTRA_JOINTS)
+GROUP_PARTS = {**{leg: ("hip", "knee") for leg in LEGS}, **EXTRA_JOINTS}
+JOINT_ORDER = LEG_JOINTS + [f"{g}_{p}" for g, parts in EXTRA_JOINTS.items() for p in parts]
 
 # LX-16A command numbers (Hiwonder bus servo protocol)
 MOVE_TIME_WRITE, ID_WRITE, TEMP_READ, VIN_READ, POS_READ = 1, 13, 26, 27, 28
@@ -71,7 +78,8 @@ def load_config():
     lo_all, hi_all = cfg["servo_limits_deg"]
     margin = cfg.get("limit_margin_deg", 3.0)
     for name, s in cfg["servos"].items():
-        swing = cfg["swing_deg"]["hip" if name.endswith("hip") else "knee"]
+        part = name.split("_")[1]
+        swing = cfg["swing_deg"].get(part, cfg["swing_deg"]["knee"])
         s["forced"] = bool(s.get("force_unlock")) and not 0.0 <= s["home"] <= 240.0
         s["holdable"] = 0.0 <= s["home"] <= 240.0 or s["forced"]
         s["min_measured"] = "limit_min" in s
@@ -379,7 +387,7 @@ class Robot:
         speed = float(speed or self.cfg["home_speed_deg_s"])
         rows, ok = [], True
         self.stop.clear()
-        groups = [[j for j in JOINT_ORDER if j.startswith(leg) and j in targets] for leg in LEGS] if by_leg \
+        groups = [[j for j in JOINT_ORDER if j.startswith(g + "_") and j in targets] for g in GROUPS] if by_leg \
             else [[j for j in JOINT_ORDER if j in targets]]
         for group in groups:
             plan = []
@@ -420,7 +428,7 @@ class Robot:
             if not plan:
                 continue
             if progress:
-                legs = sorted({j[:2] for j, *_ in plan}, key=LEGS.index)
+                legs = sorted({j[:2] for j, *_ in plan}, key=GROUPS.index)
                 progress(f"{label}: {', '.join(LEG_NAMES[l] for l in legs)}")
             for j, sid, a, g, row in plan:            # 1) hold where it is (no jump)
                 if 0.0 <= a <= 240.0:

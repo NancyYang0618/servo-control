@@ -19,7 +19,7 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from robot import find_port, HERE, JOINT_ORDER, LEG_NAMES, LEGS, BusError, Robot, pretty, save_homes, save_limit
+from robot import find_port, HERE, GROUP_PARTS, GROUPS, JOINT_ORDER, LEG_NAMES, LEGS, BusError, Robot, pretty, save_homes, save_limit
 
 POLL_S = 1.0
 POSES_FILE = HERE / "poses.json"
@@ -443,7 +443,7 @@ class Panel:
         self.robot.all_off()
         for j in JOINT_ORDER:
             self.state[j]["target"] = None
-        mark(2, "done", "all 8 motors limp")
+        mark(2, "done", f"all {len(JOINT_ORDER)} motors limp")
         if not power_off_pi:
             self.event("info", "SHUTDOWN", "Shutdown routine finished: legs home, motors off. The Pi stays on.")
             return
@@ -701,7 +701,7 @@ class Panel:
             joints[j] = st
         vs = [s["volts"] for s in self.state.values() if s["volts"]]
         return dict(connected=bool(self.robot), port=self.robot.bus.port if self.robot else None,
-                    busy=self.busy, joints=joints, legs=LEGS, leg_names=LEG_NAMES,
+                    busy=self.busy, joints=joints, legs=LEGS, groups=GROUPS, group_parts=GROUP_PARTS, leg_names=LEG_NAMES,
                     vmin=min(vs) if vs else None, problems=self.problems(),
                     poses=self.poses, seq=self.seq, free=bool(self.robot and self.robot.free),
                     last_test=self.last_test, events=list(self.events)[:80],
@@ -729,7 +729,7 @@ class Panel:
                        every_s=20)
 
     def monitor(self):
-        """Continuous health monitor: every second it reads all 8 servos (answering, voltage, temperature)
+        """Continuous health monitor: every second it reads every servo (answering, voltage, temperature)
         and the Pi's own power and temperature, and raises plain-language warnings."""
         last_try = 0.0
         while True:
@@ -815,7 +815,7 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/api/boot_test":
                 P.run_routine("boot test", P._boot_test, bool(b.get("motion")))
             elif p == "/api/home":
-                legs = [l for l in b.get("legs", LEGS) if l in LEGS]
+                legs = [l for l in b.get("legs", GROUPS) if l in GROUPS]
                 P.run_routine("homing", P._home, legs)
             elif p == "/api/save_home":
                 P.save_home(b.get("joints"))

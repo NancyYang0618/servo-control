@@ -15,7 +15,7 @@ import csv
 import time
 
 import gait
-from robot import JOINT_ORDER, LOG_DIR, BusError, Robot, pi_power_low
+from robot import LEG_JOINTS as JOINT_ORDER, LOG_DIR, BusError, Robot, pi_power_low
 
 
 def main():
