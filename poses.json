@@ -53,5 +53,25 @@
   "RL_knee": -55.3,
   "RR_hip": 27.5,
   "RR_knee": 55.3
+ },
+ "mirror-test-hips": {
+  "FL_hip": -20.0,
+  "FL_knee": 0.0,
+  "FR_hip": 20.0,
+  "FR_knee": 0.0,
+  "RL_hip": 20.0,
+  "RL_knee": 0.0,
+  "RR_hip": -20.0,
+  "RR_knee": 0.0
+ },
+ "mirror-test-knees": {
+  "FL_hip": 0.0,
+  "FL_knee": 20.0,
+  "FR_hip": 0.0,
+  "FR_knee": -20.0,
+  "RL_hip": 0.0,
+  "RL_knee": 20.0,
+  "RR_hip": 0.0,
+  "RR_knee": -20.0
  }
 }

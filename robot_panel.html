@@ -156,6 +156,7 @@
           <option value="elephant">Elephant walk (smooth, never stops)</option>
           <option value="diagonal">Diagonal pairs (FL + RR, then FR + RL)</option>
           <option value="crawl">Step-by-step crawl (stops and leans)</option>
+          <option value="moonwalk">Moonwalk demo (rear legs reversed, the old bug)</option>
           <option value="trot">Sine: trot (diagonal pairs)</option>
           <option value="pace">Sine: pace (same-side pairs)</option>
           <option value="bound">Sine: bound (front pair, rear pair)</option>
@@ -166,7 +167,7 @@
       <label class="small">speed <input id="wSpeed" type="number" value="1" min="0.25" max="3" step="0.25" style="width:56px"> x</label>
     </div>
     <p class="hint" id="gHint"></p>
-    <div class="controls gp" data-g="elephant crawl">
+    <div class="controls gp" data-g="elephant crawl moonwalk">
       <label class="small">stride <input id="wStride" type="number" value="30" min="10" max="60" step="5" style="width:56px"> mm</label>
       <label class="small">foot lift <input id="wLift" type="number" value="15" min="5" max="30" step="1" style="width:52px"> mm</label>
     </div>
@@ -364,6 +365,7 @@ function goDeg(j) {
 const GAIT_HINTS = {
   'elephant': 'Like a real elephant: all four legs keep moving and the body never stops. Lateral sequence (rear left, front left, rear right, front right), pillar legs, and a gentle fore-aft rock so XIANG stays balanced on its narrow stance. Only one foot is ever in the air.',
   'diagonal': 'Front left + rear right step together, then front right + rear left (the trot pairs from Lecture 5, done slowly). All four feet are down between the pairs; while a pair is up the robot stands on a diagonal line, so it relies on the step being quick. Try it in the air first.',
+  'moonwalk': 'Recreates the bug from 2026-11-16: the elephant walk with the rear legs\' directions flipped, so the front legs step forward while the rear legs push backward and the feet slide back and forth. Your corrected settings are not changed; this only lasts for this run.',
   'crawl': 'One leg at a time with a stop: the body leans away, the foot steps, the body moves on. Slowest and most cautious.',
   'trot': 'Lecture 5 equation, theta = theta0 + s A sin(wt + b). Phases FL 0, FR 180, RL 180, RR 0: diagonal pairs. Two feet down at a time, so it relies on momentum: try it in the air first.',
   'pace': 'Lecture 5 sine gait. Phases FL 0, FR 180, RL 0, RR 180: same-side pairs. Two feet down: try it in the air first.',
@@ -407,7 +409,7 @@ function renderHealth() {
 function walkParams() {
   const g = $('#wGait').value, n = id => +$(id).value;
   const p = {gait: g, cycles: n('#wCycles'), speed: n('#wSpeed')};
-  if (g === 'elephant') Object.assign(p, {stride: n('#wStride'), lift: n('#wLift'), rock_rear: n('#wRockR'), rock_front: n('#wRockF'), cog_y: n('#wCogY'), beta: n('#wBeta'), period: n('#wPeriod')});
+  if (g === 'elephant' || g === 'moonwalk') Object.assign(p, {stride: n('#wStride'), lift: n('#wLift'), rock_rear: n('#wRockR'), rock_front: n('#wRockF'), cog_y: n('#wCogY'), beta: n('#wBeta'), period: n('#wPeriod')});
   else if (g === 'diagonal') Object.assign(p, {stride: n('#dStride'), lift: n('#dLift'), beta: n('#dBeta'), period: n('#dPeriod')});
   else if (g === 'crawl') Object.assign(p, {stride: n('#wStride'), lift: n('#wLift'), lean: n('#wLean')});
   else Object.assign(p, {freq: n('#sFreq') * n('#wSpeed'), a_hip: n('#sHip'), a_knee: n('#sKnee'),

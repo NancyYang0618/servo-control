@@ -350,12 +350,20 @@ class Panel:
                 w = gait.plan_elephant(pick(gait.ELEPHANT), cycles=cycles)
             elif g == "diagonal":
                 w = gait.plan_diagonal(pick(gait.DIAGONAL), cycles=cycles)
+            elif g == "moonwalk":
+                # Demo of the 2026-11-16 bug: the elephant walk with the REAR legs' directions flipped, so the
+                # rear legs push backward while the front legs step forward. Only for this run.
+                w = gait.plan_elephant(pick(gait.ELEPHANT), cycles=cycles)
+                sv = {j: dict(s) for j, s in self.cfg["servos"].items()}
+                for j in ("RL_hip", "RR_hip", "RL_knee", "RR_knee"):
+                    sv[j]["sign"] = -sv[j]["sign"]
+                w["servos"] = sv
             else:
                 w = gait.plan_sine("crawl" if g == "sine-crawl" else g, pick(gait.SINE), cycles=cycles)
         except gait.GaitError as e:
             return None, [str(e)], cycles
         w["name"] = g
-        return w, gait.check(w, self.cfg["servos"]), cycles
+        return w, gait.check(w, w.get("servos", self.cfg["servos"])), cycles
 
     @staticmethod
     def walk_summary(w, cycles):
@@ -386,7 +394,7 @@ class Panel:
         if probs:
             self.event("error", "WALK_NO", "Walk not started: " + "; ".join(probs))
             return
-        frames = [gait.to_servo(row, self.cfg["servos"]) for row in w["samples"]]
+        frames = [gait.to_servo(row, w.get("servos", self.cfg["servos"])) for row in w["samples"]]
         if ready_only:
             ok, rows = self.robot.go_to(frames[0], speed=20, by_leg=True, label="Getting ready",
                                         progress=lambda m: self.event("info", "WALK", m))
