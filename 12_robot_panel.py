@@ -350,6 +350,8 @@ class Panel:
                 w = gait.plan_elephant(pick(gait.ELEPHANT), cycles=cycles)
             elif g == "diagonal":
                 w = gait.plan_diagonal(pick(gait.DIAGONAL), cycles=cycles)
+            elif g == "step":
+                w = gait.plan_step(pick(gait.STEP), cycles=cycles)
             elif g == "stride":
                 w = gait.plan_stride(pick(gait.STRIDE), cycles=cycles)
             elif g == "moonwalk":

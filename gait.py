@@ -231,7 +231,7 @@ if __name__ == "__main__":
 #     foot is up, holding there during the short swing (otherwise the narrow 92 mm track would tip).
 
 ELEPHANT = dict(stride=30.0, lift=15.0, rock_rear=35.0, rock_front=15.0, beta=0.85, lag=0.25, period=5.0,
-                crouch=1.0, speed=1.0, dt=0.1, cog_y=0.0, foot_shift=0.0, settle=0.0, box=0.0, front_shift=0.0, knee_lift=0.0)
+                crouch=1.0, speed=1.0, dt=0.1, cog_y=0.0, foot_shift=0.0, settle=0.0, box=0.0, front_shift=0.0, knee_lift=0.0, knee_up=0.0)
 # rock_rear: how far the body moves forward while a rear foot is up; rock_front: how far back while a front
 # foot is up. Unequal is better (2026-11-17 search: 35 / 15 gives 19 mm margin vs 12 mm for 25 / 25).
 # cog_y: how far the weight centre sits to the LEFT (mm, + = left), used only to report balance margins.
@@ -342,6 +342,28 @@ def plan_elephant(params=None, cycles=2, _diagonal=False):
                 x, z = _swing((phi - beta) / (1 - beta), S, p["lift"], p["box"])
             shift = p["foot_shift"] + (p["front_shift"] if l[0] == "F" else -p["front_shift"])
             xs[l] = x - body + shift
+            bend = "back" if p["knee_up"] > 0 else None
+            if p["knee_up"] > 0 and phi >= beta:
+                # Animal-style step (Nancy, 2026-12-09): the knee lifts UP first (hip swings forward, shin
+                # folds back, foot rises), then the leg reaches forward and the foot comes down ahead.
+                u = (phi - beta) / (1 - beta)
+                a = _stance_joints(-S / 2 - body + shift, reach, "back")
+                b = _stance_joints(S / 2 - body + shift, reach, "back")
+                lift_u = _ss(u / 0.4)                       # 0 -> 1 over the first 40%: knee comes up
+                reach_u = _ss((u - 0.35) / 0.45)            # leg reaches forward from 35% to 80%
+                down_u = _ss((u - 0.6) / 0.4)               # knee unfolds and the foot goes down, last 40%
+                h = a[0] + (b[0] - a[0]) * reach_u + p["knee_up"] * 0.5 * (lift_u - down_u)
+                kn = a[1] + (b[1] - a[1]) * reach_u - p["knee_up"] * (lift_u - down_u)
+                fxz = fk(h, kn)
+                xs[l] = fxz[0] - FOOT_FWD
+                lifted.append(l)
+                if 0.15 < u < 0.85:
+                    low_clear = min(low_clear, fxz[1] + reach)
+                row[l] = (h, kn)
+                for name, v in (("hip", h), ("knee", kn)):
+                    lo, hi = ext.get((l, name), (v, v))
+                    ext[(l, name)] = (min(lo, v), max(hi, v))
+                continue
             if p["knee_lift"] > 0 and phi >= beta:
                 # Swing in JOINT space: the hip swings the leg forward while the knee folds and unfolds.
                 # A Cartesian "straight up" lift needs the hip to swing far back first, past XIANG's hip
@@ -369,7 +391,7 @@ def plan_elephant(params=None, cycles=2, _diagonal=False):
             if abs(fx) >= reach - 1:
                 raise GaitError(f"{l}: foot {fx:.0f} mm from under the hip is out of reach; "
                                 "shorten the stride or the rock")
-            h, kn = ik(fx, -math.sqrt(reach ** 2 - fx ** 2) + z)
+            h, kn = ik(fx, -math.sqrt(reach ** 2 - fx ** 2) + z, bend)
             row[l] = (h, kn)
             for name, v in (("hip", h), ("knee", kn)):
                 lo, hi = ext.get((l, name), (v, v))
@@ -384,11 +406,11 @@ def plan_elephant(params=None, cycles=2, _diagonal=False):
                 distance_mm=S * cycles, clearance_mm=None if low_clear == float("inf") else low_clear)
 
 
-def _stance_joints(x, reach):
+def _stance_joints(x, reach, bend=None):
     fx = FOOT_FWD + x
     if abs(fx) >= reach - 1:
         raise GaitError(f"foot {fx:.0f} mm from under the hip is out of reach; shorten the stride or the rock")
-    return ik(fx, -math.sqrt(reach ** 2 - fx ** 2))
+    return ik(fx, -math.sqrt(reach ** 2 - fx ** 2), bend)
 
 
 # ======================================================================================================
@@ -433,3 +455,121 @@ def plan_sine(gait_name, params=None, cycles=3):
     return dict(samples=samples, dt=p["dt"], params=p, margins=[], gait=gait_name,
                 extremes={f"{l}_{k}": v for (l, k), v in ext.items()}, seconds=n * p["dt"],
                 distance_mm=None)
+
+
+# ======================================================================================================
+# Step walk (2026-12-09): one leg at a time, with a slow lean between steps. Knee lifts UP, leg reaches
+# forward, foot goes down. The body stays level (all planted feet at the same height).
+# ======================================================================================================
+# Why it replaces the Long-stride walk on the ground: that walk squeezed the fore-aft rock into ~0.1 s
+# between steps (a lurch that tipped XIANG over) and, like the elephant walk, held "pillar" legs at fixed
+# length, so feet far forward or back sat a few mm higher than the others and the body tilted.
+# Here every phase is a separate, slow move:
+#   1. lean: all four feet down, the body slides (over t_lean s) to where the three feet that stay down
+#      hold it, and also moves forward by a quarter stride
+#   2. lift: the knee comes up (hip swings forward, shin folds back), foot rises `knee_up` deg worth
+#   3. reach: the leg swings forward while the foot is high
+#   4. place: the knee unfolds and the foot goes down in front
+# Order: rear left, front left, rear right, front right (the lateral sequence slow quadrupeds use).
+# Planned with the defaults: 2 cycles in 23 s, about 58 mm forward (0.25 cm/s), balance margin >= 14 mm,
+# swinging foot >= 15 mm off the floor, hips -18..+36 deg, knees -13..-48 deg (knees bend the "back" way:
+# the knee points forward like a person's, so lifting the knee brings the foot up behind it).
+
+STEP = dict(stride=50.0, height=140.0, pillar=147.8, knee_up=40.0, min_margin=15.0, back_allow=30.0, spread=0.0,
+            t_lean=1.2, t_lift=0.5, t_reach=0.7, t_place=0.5, speed=1.0, dt=0.05)
+# height: hip axis to the floor (mm); the legs are 148.8 mm long fully straight. pillar > 0 replaces it: planted
+# legs keep this length (hip to sole) instead of a level body.
+# min_margin: how far inside the triangle of the 3 planted feet the body centre must be before a foot lifts.
+# back_allow: how far (mm) the body may slide BACK to get there before a front foot lifts.
+# spread: front feet planted this far ahead of their hips and rear feet this far behind, for a longer base.
+
+
+def _xz_joints(x, z, bend="back"):
+    """Planted foot at x. z < 0: a fixed body height (level body). z > 0: a pillar leg of that length (the
+    body bobs a few mm, as an elephant's does, but the legs stay near straight so the knee has room to lift)."""
+    if z > 0:
+        if abs(FOOT_FWD + x) >= z - 1:
+            raise GaitError(f"foot {x:.0f} mm from under the hip is out of reach")
+        z = -math.sqrt(z ** 2 - (FOOT_FWD + x) ** 2)
+    return ik(FOOT_FWD + x, z, bend)
+
+
+def plan_step(params=None, cycles=2):
+    p = dict(STEP)
+    p.update({k: float(v) for k, v in (params or {}).items() if k in STEP and v is not None})
+    S, k = p["stride"], 1.0 / p["speed"]
+    H = p["pillar"] if p["pillar"] > 0 else -p["height"]       # passed to _xz_joints as z
+    hipx = {l: HIPS[l][0] for l in LEGS}
+    home = {l: hipx[l] + (p["spread"] if l[0] == "F" else -p["spread"]) for l in LEGS}
+    order = ("RL", "FL", "RR", "FR")
+    # world foot x at the start: staggered so each leg steps S from a quarter-cycle-old position
+    feet = {l: home[l] + S / 2 - S * (i + 1) / 4 for i, l in enumerate(order)}
+    feet = {l: v - S / 8 for l, v in feet.items()}
+    body = 0.0
+    key = []                     # (duration, body_x, {leg: ("plant", x_world) or ("swing", u, x0, x1)})
+
+    def rel(l, xw, bx):
+        return xw - bx - hipx[l]
+
+    def margin_at(bx, lifted):
+        return margin({l: feet[l] - bx - HIPS[l][0] - FOOT_FWD for l in LEGS}, lifted)
+
+    key.append((0.0, body, {l: ("plant", feet[l]) for l in LEGS}))
+    margins = []
+    for _ in range(int(cycles)):
+        for l in order:
+            target = body + S / 4
+            cands = [target + d / 2 for d in range(int(-2 * (S / 4 + p["back_allow"])), 121)]
+            ok = [c for c in cands if margin_at(c, l) >= p["min_margin"]]
+            if ok:
+                bx = min(ok, key=lambda c: abs(c - target))
+            else:
+                bx = max(cands, key=lambda c: margin_at(c, l))
+            margins.append((l, margin_at(bx, l)))
+            body = bx
+            key.append((p["t_lean"] * k, body, {q: ("plant", feet[q]) for q in LEGS}))
+            x0 = feet[l]
+            x1 = body + hipx[l] + (home[l] - hipx[l]) + S / 2
+            for ph, t in (("lift", p["t_lift"]), ("reach", p["t_reach"]), ("place", p["t_place"])):
+                key.append((t * k, body, {**{q: ("plant", feet[q]) for q in LEGS if q != l},
+                                          l: (ph, x0, x1)}))
+            feet[l] = x1
+    samples, ext = [], {}
+    low_clear = float("inf")
+    prev = key[0]
+    for dur, bx1, legs in key[1:]:
+        bx0 = prev[1]
+        n = max(1, round(dur / p["dt"]))
+        for i in range(1, n + 1):
+            s = _ss(i / n)
+            bx = bx0 + (bx1 - bx0) * s
+            row = {}
+            for l in LEGS:
+                st = legs[l]
+                if st[0] == "plant":
+                    h, kn = _xz_joints(rel(l, st[1], bx), H)
+                else:
+                    ph, x0, x1 = st
+                    a, b = _xz_joints(rel(l, x0, bx), H), _xz_joints(rel(l, x1, bx), H)
+                    up = p["knee_up"]
+                    if ph == "lift":         # knee comes up: hip forward, shin folds back
+                        h, kn = a[0] + up * 0.5 * s, a[1] - up * s
+                    elif ph == "reach":      # leg swings forward with the foot high
+                        h = a[0] + up * 0.5 + (b[0] - a[0]) * s
+                        kn = a[1] - up + (b[1] - a[1]) * s
+                    else:                    # knee unfolds, foot goes down
+                        h, kn = b[0] + up * 0.5 * (1 - s), b[1] - up * (1 - s)
+                    fx, fz = fk(h, kn)
+                    if ph == "reach":
+                        floor = -math.sqrt(H ** 2 - min(fx ** 2, H ** 2 - 1)) if H > 0 else H
+                        low_clear = min(low_clear, fz - floor)
+                row[l] = (h, kn)
+                for name, v in (("hip", h), ("knee", kn)):
+                    lo, hi = ext.get((l, name), (v, v))
+                    ext[(l, name)] = (min(lo, v), max(hi, v))
+            samples.append(row)
+        prev = (dur, bx1, legs)
+    secs = len(samples) * p["dt"]
+    return dict(samples=samples, dt=p["dt"], params=p, margins=margins, clearance_mm=low_clear,
+                extremes={f"{l}_{n}": v for (l, n), v in ext.items()}, seconds=secs,
+                distance_mm=body)
